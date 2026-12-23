@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- DesktopFontChooserWin11's icon: a desktop monitor whose screen shows the letters "Aa", i.e. the font the
+       Windows desktop uses, on the dark panel the AVA apps share.
+       The source of AppIcon.ico, AppIcon.png and AppIcon.icns: run make-icons.sh after changing it.
+       AppIcon-small.svg is the same picture with fewer lines, for 24 px and under. -->
+  <defs>
+    <linearGradient id="panel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#24283b"/>
+      <stop offset="1" stop-color="#16161e"/>
+    </linearGradient>
+    <linearGradient id="screen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3d59a1"/>
+      <stop offset="1" stop-color="#1f2f5c"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="url(#panel)"/>
+  <rect x="8.5" y="8.5" width="239" height="239" rx="51.5" fill="none" stroke="#7aa2f7" stroke-opacity="0.55" stroke-width="5"/>
+
+  <!-- the monitor: bezel, screen, neck and foot -->
+  <rect x="30" y="42" width="196" height="138" rx="16" fill="#a9b1d6"/>
+  <rect x="40" y="52" width="176" height="118" rx="8" fill="url(#screen)"/>
+  <rect x="112" y="180" width="32" height="22" fill="#a9b1d6"/>
+  <rect x="78" y="200" width="100" height="16" rx="8" fill="#a9b1d6"/>
+
+  <!-- the font: a bold "A" and a smaller "a" on the screen -->
+  <path d="M60 156 L96 66 L120 66 L156 156 L134 156 L126 134 L90 134 L82 156 Z M96 116 L120 116 L108 84 Z" fill="#e0af68" fill-rule="evenodd"/>
+  <circle cx="176" cy="133" r="19" fill="none" stroke="#e0af68" stroke-width="14"/>
+  <rect x="188" y="107" width="14" height="49" rx="3" fill="#e0af68"/>
+</svg>

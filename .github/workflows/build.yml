@@ -1,0 +1,149 @@
+# Every push: build, then publish DesktopFontChooserWin11 as one self-contained, self-extracting .exe for
+# Windows on Intel/AMD and ARM (it is a Windows Forms program that edits the Windows registry, so it is
+# Windows-only; the SDK cross-builds it on Linux). The x64 build is then started on Windows to check that
+# --version works. The builds are attached to the workflow run; pushes to the default branch also refresh the
+# "latest" pre-release, and a v* tag (e.g. v0.1.0) makes a proper release.
+name: Build
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# A newer push to the same branch cancels an older run still in progress, so the rolling "latest"
+# release can never be overwritten by an older build that finished later.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04  # pinned: ubuntu-latest moves to 26 on 2026-10-19
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.401'
+      - name: Build
+        # Warnings are errors, except the SDK's notice that .NET 6 is out of support (the program targets it).
+        run: >
+          dotnet build DesktopFontChooserWin11.sln -c Release -p:EnableWindowsTargeting=true
+          -warnaserror -warnnotaserror:NETSDK1138
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04  # pinned: ubuntu-latest moves to 26 on 2026-10-19
+    strategy:
+      fail-fast: false
+      matrix:
+        rid:
+          - win-x64
+          - win-x86
+          - win-arm64
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.401'
+      - name: Publish ${{ matrix.rid }}
+        run: >
+          dotnet publish DesktopFontChooserWin11/DesktopFontChooserWin11.csproj
+          -c Release -r ${{ matrix.rid }} --self-contained true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:IncludeAllContentForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true
+          -p:DebugType=none
+          -p:EnableWindowsTargeting=true
+          -o publish/${{ matrix.rid }}
+      - name: Package
+        run: |
+          mkdir -p artifacts
+          cd publish/${{ matrix.rid }}
+          # One self-extracting program: nothing but the .exe may come out of the publish.
+          if [ "$(ls | wc -l)" -ne 1 ]; then echo "::error::expected only the .exe, got:"; ls -la; exit 1; fi
+          cp ../../README.md .
+          if [ -f ../../LICENSE ]; then cp ../../LICENSE .; fi
+          zip -9 -r "../../artifacts/DesktopFontChooserWin11-${{ matrix.rid }}.zip" .
+      - uses: actions/upload-artifact@v7
+        with:
+          # Uploaded as-is (no zip around the zip): the artifact is named after the file.
+          path: artifacts/DesktopFontChooserWin11-${{ matrix.rid }}.zip
+          archive: false
+          if-no-files-found: error
+
+  smoke:
+    # Start the x64 build on Windows and check --version prints the name and version without opening a window.
+    needs: publish
+    runs-on: windows-2025
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: DesktopFontChooserWin11-win-x64.zip
+          path: dl
+          skip-decompress: true
+      - name: Run --version
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem dl -Recurse -Filter *.zip | Select-Object -First 1
+          if ($zip) { Expand-Archive $zip.FullName -DestinationPath app } else { Copy-Item dl app -Recurse }
+          Get-ChildItem app -Recurse | Select-Object FullName, Length
+          $out = (& app/DesktopFontChooserWin11.exe --version | Out-String).Trim()
+          Write-Output "got: $out"
+          if ($LASTEXITCODE -ne 0) { throw "exit code $LASTEXITCODE" }
+          if ($out -notmatch '^DesktopFontChooserWin11 \d+\.\d+\.\d+$') { throw "unexpected --version output" }
+
+  release:
+    needs: [publish, smoke]
+    if: github.event_name == 'push' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || github.ref_type == 'tag')
+    runs-on: ubuntu-24.04  # pinned: ubuntu-latest moves to 26 on 2026-10-19
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+          merge-multiple: true
+          # The builds were uploaded as their own .zip/.tar.gz files: keep them that way.
+          skip-decompress: true
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # Retry GitHub API calls a few times: a transient error must not leave a half-done release.
+          retry() { for i in 1 2 3 4; do "$@" && return 0; echo "attempt $i failed: $*" >&2; sleep $((i * 15)); done; return 1; }
+          notes="Built automatically from ${GITHUB_SHA::7} on master. Unzip and run DesktopFontChooserWin11.exe as Administrator (Windows 11 only)."
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            retry gh release create "$GITHUB_REF_NAME" artifacts/* --title "DesktopFontChooserWin11 $GITHUB_REF_NAME" --generate-notes
+          elif gh release view latest >/dev/null 2>&1; then
+            # A rolling pre-release of the newest main build, updated in place and never deleted: replace the
+            # files first (the old release stays usable if this fails), then move the tag, then the notes.
+            retry gh release upload latest artifacts/* --clobber
+            retry gh api -X PATCH "repos/$GH_REPO/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true
+            retry gh release edit latest --prerelease --target "$GITHUB_SHA" --title "Latest build (master)" --notes "$notes"
+          else
+            retry gh release create latest artifacts/* --prerelease --target "$GITHUB_SHA" \
+              --title "Latest build (master)" --notes "$notes"
+          fi
+      - name: Refresh the portfolio site
+        # Asks Harlock123.github.io to rebuild now, so harlock123.com and harlock123.github.io offer this build
+        # straight away instead of at their daily rebuild. Never fails the release.
+        env:
+          SITE_REFRESH_TOKEN: ${{ secrets.SITE_REFRESH_TOKEN }}
+        run: |
+          if [ -z "$SITE_REFRESH_TOKEN" ]; then
+            echo "::notice::SITE_REFRESH_TOKEN is not set; the site will pick this build up at its daily rebuild."
+            exit 0
+          fi
+          curl -sSf -X POST https://api.github.com/repos/Harlock123/Harlock123.github.io/dispatches \
+            -H "Authorization: Bearer $SITE_REFRESH_TOKEN" -H "Accept: application/vnd.github+json" \
+            -d "{\"event_type\":\"portfolio-refresh\",\"client_payload\":{\"repo\":\"$GITHUB_REPOSITORY\"}}" \
+            || echo "::warning::Could not ask the site to refresh; it will pick this build up at its daily rebuild."

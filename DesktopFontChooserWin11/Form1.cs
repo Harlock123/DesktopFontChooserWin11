@@ -9,6 +9,15 @@ namespace DesktopFontChooserWin11
         {
             InitializeComponent();
 
+            // The title-bar and taskbar icon: Assets/AppIcon.ico, embedded in the .exe.
+            using (var icon = typeof(Form1).Assembly.GetManifestResourceStream("AppIcon.ico"))
+            {
+                if (icon != null)
+                {
+                    Icon = new Icon(icon);
+                }
+            }
+
             if (!IsAdministrator())
             {
                 MessageBox.Show("You will need to be an Administrator to set the desktop FONT");
@@ -43,7 +52,7 @@ namespace DesktopFontChooserWin11
             try
             {
 
-                RegistryKey key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts");
+                RegistryKey? key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts");
 
                 if (key == null)
                 {
@@ -52,7 +61,7 @@ namespace DesktopFontChooserWin11
                 }
 
 
-                RegistryKey key2 = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\FontSubstitutes");
+                RegistryKey? key2 = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\FontSubstitutes");
 
                 if (key2 == null)
                 {
@@ -74,7 +83,7 @@ namespace DesktopFontChooserWin11
                 {
                     MakeSureKeysExist();
 
-                    using (RegistryKey key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts", true))
+                    using (RegistryKey? key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts", true))
                     {
                         //"Segoe UI (TrueType)" = ""
                         //"Segoe UI Bold (TrueType)" = ""
@@ -98,7 +107,7 @@ namespace DesktopFontChooserWin11
 
                             // now to set the substitute
 
-                            using (RegistryKey key2 = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\FontSubstitutes", true))
+                            using (RegistryKey? key2 = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\FontSubstitutes", true))
                             {
                                 if (key2 != null)
                                 {
